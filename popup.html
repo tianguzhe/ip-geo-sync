@@ -2,42 +2,49 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <link rel="stylesheet" href="leaflet.css">
   <style>
     :root {
-      --bg: #f4f6fa;
+      --bg: #f3f6fb;
       --surface: #ffffff;
       --surface-hover: #f8fafc;
-      --border: #e5e9f2;
-      --divider: #f0f2f7;
-      --text-primary: #111827;
-      --text-secondary: #6b7280;
-      --text-muted: #9ca3af;
+      --border: #e4e9f2;
+      --divider: #eff2f7;
+      --text-primary: #0f172a;
+      --text-secondary: #64748b;
+      --text-muted: #94a3b8;
       --accent: #2563eb;
       --accent-hover: #1d4ed8;
       --accent-soft: rgba(37, 99, 235, 0.1);
       --success: #10b981;
-      --success-soft: rgba(16, 185, 129, 0.12);
+      --success-soft: rgba(16, 185, 129, 0.13);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.12);
+      --switch-off: #cbd5e1;
       --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-      --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.07);
     }
 
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0f172a;
-        --surface: #1e293b;
-        --surface-hover: #263348;
-        --border: #334155;
-        --divider: #293548;
+        --bg: #0b1220;
+        --surface: #151f32;
+        --surface-hover: #1c2942;
+        --border: #26344d;
+        --divider: #1f2d45;
         --text-primary: #f8fafc;
         --text-secondary: #94a3b8;
         --text-muted: #64748b;
         --accent: #3b82f6;
         --accent-hover: #2563eb;
-        --accent-soft: rgba(59, 130, 246, 0.16);
+        --accent-soft: rgba(59, 130, 246, 0.18);
         --success: #34d399;
-        --success-soft: rgba(52, 211, 153, 0.14);
-        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-        --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35);
+        --success-soft: rgba(52, 211, 153, 0.16);
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.16);
+        --switch-off: #334155;
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+        --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.42);
       }
     }
 
@@ -47,17 +54,18 @@
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-      width: 344px;
+      width: 348px;
       padding: 14px;
       margin: 0;
       background-color: var(--bg);
       color: var(--text-primary);
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 11px;
       -webkit-font-smoothing: antialiased;
     }
 
+    /* 顶部栏 */
     .header {
       display: flex;
       align-items: center;
@@ -68,49 +76,119 @@
     .brand {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
+      min-width: 0;
     }
 
     .brand-icon {
-      width: 26px;
-      height: 26px;
+      width: 28px;
+      height: 28px;
       border-radius: 8px;
-      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-      color: #fff;
+      overflow: hidden;
+      flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+    }
+
+    .brand-icon img {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .brand-meta {
       display: flex;
       align-items: center;
-      justify-content: center;
-      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.32);
+      gap: 6px;
     }
 
     .brand-title {
-      font-size: 14px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
     }
 
-    .status-badge {
+    .country-code-tag {
+      display: none;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background-color: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+
+    .country-code-tag.visible {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background-color: var(--success-soft);
+    }
+
+    /* 一键暂停/恢复开关 */
+    .toggle-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .toggle-text {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      transition: color 0.18s ease;
+    }
+
+    .toggle-wrap.active .toggle-text {
       color: var(--success);
-      font-size: 11px;
-      font-weight: 500;
     }
 
-    .status-dot {
-      width: 6px;
-      height: 6px;
+    .switch {
+      position: relative;
+      width: 38px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background-color: var(--switch-off);
+      border-radius: 999px;
+      transition: background-color 0.2s ease;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      left: 2px;
+      top: 2px;
       border-radius: 50%;
-      background-color: var(--success);
-      box-shadow: 0 0 0 2px var(--success-soft);
+      background-color: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
+    .switch input:checked + .slider {
+      background-color: var(--success);
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(16px);
+    }
+
+    /* 地图卡片 */
     .map-card {
-      border-radius: 12px;
+      border-radius: 13px;
       overflow: hidden;
       border: 1px solid var(--border);
       background-color: var(--surface);
@@ -119,17 +197,98 @@
       position: relative;
     }
 
-    iframe {
-      border: none;
+    #map {
       width: 100%;
       height: 100%;
-      display: block;
+      background-color: #e6ecf5;
+      transition: filter 0.25s ease, opacity 0.25s ease;
     }
 
+    .map-card.paused #map {
+      filter: grayscale(0.75) saturate(0.5);
+      opacity: 0.78;
+    }
+
+    .map-status-pill {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+      font-size: 11px;
+      font-weight: 600;
+      color: #0f172a;
+      pointer-events: none;
+    }
+
+    .map-status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--success);
+      box-shadow: 0 0 0 3px var(--success-soft);
+    }
+
+    .map-card.paused .map-status-dot {
+      background-color: #94a3b8;
+      box-shadow: none;
+    }
+
+    .map-card.paused .map-status-pill {
+      color: #475569;
+    }
+
+    /* Leaflet 美化覆盖 */
+    .leaflet-bar {
+      border: 1px solid rgba(15, 23, 42, 0.12) !important;
+      border-radius: 8px !important;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12) !important;
+    }
+
+    .leaflet-bar a {
+      width: 26px !important;
+      height: 26px !important;
+      line-height: 26px !important;
+      color: #334155 !important;
+      font-size: 15px !important;
+    }
+
+    .leaflet-popup-content-wrapper {
+      border-radius: 10px !important;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16) !important;
+      padding: 2px !important;
+    }
+
+    .leaflet-popup-content {
+      margin: 7px 11px !important;
+      font-size: 12px !important;
+      line-height: 1.48 !important;
+      color: #0f172a !important;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif !important;
+    }
+
+    .leaflet-control-attribution {
+      font-size: 9.5px !important;
+      background: rgba(255, 255, 255, 0.78) !important;
+      backdrop-filter: blur(4px);
+      border-top-left-radius: 6px;
+      padding: 1px 6px !important;
+    }
+
+    /* 信息卡片 */
     .info-card {
       background-color: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 13px;
       box-shadow: var(--shadow-sm);
       overflow: hidden;
     }
@@ -157,19 +316,37 @@
       background-color: var(--surface-hover);
     }
 
+    .coords-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1px solid var(--divider);
+    }
+
+    .coord-cell {
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .coord-cell:first-child {
+      border-right: 1px solid var(--divider);
+    }
+
     .info-label {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       color: var(--text-secondary);
+      font-size: 12px;
       font-weight: 500;
       white-space: nowrap;
       flex-shrink: 0;
     }
 
     .info-label svg {
-      width: 14px;
-      height: 14px;
+      width: 13.5px;
+      height: 13.5px;
       color: var(--text-muted);
       flex-shrink: 0;
     }
@@ -185,7 +362,7 @@
 
     .info-value {
       color: var(--text-primary);
-      font-weight: 500;
+      font-weight: 600;
       word-break: break-all;
       line-height: 1.35;
     }
@@ -199,7 +376,7 @@
     .info-value.muted {
       color: var(--text-secondary);
       font-weight: 400;
-      font-size: 12px;
+      font-size: 11.5px;
     }
 
     .copy-pill {
@@ -211,7 +388,7 @@
       background-color: var(--accent-soft);
       color: var(--accent);
       font-size: 10.5px;
-      font-weight: 500;
+      font-weight: 600;
       flex-shrink: 0;
       transition: all 0.15s ease;
     }
@@ -221,6 +398,7 @@
       color: var(--success);
     }
 
+    /* 底部按钮 */
     #refresh-btn {
       width: 100%;
       padding: 10px 14px;
@@ -236,7 +414,7 @@
       justify-content: center;
       gap: 7px;
       box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
-      transition: transform 0.12s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+      transition: transform 0.12s ease, box-shadow 0.15s ease, opacity 0.15s ease, background 0.2s ease;
     }
 
     #refresh-btn:hover:not(:disabled) {
@@ -249,9 +427,14 @@
     }
 
     #refresh-btn:disabled {
-      opacity: 0.65;
+      opacity: 0.68;
       cursor: not-allowed;
       box-shadow: none;
+    }
+
+    #refresh-btn.error {
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.28);
     }
 
     #refresh-btn svg {
@@ -272,22 +455,30 @@
 <body>
   <header class="header">
     <div class="brand">
-      <div class="brand-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 21s-6-5.686-6-10a6 6 0 1 1 12 0c0 4.314-6 10-6 10z"/>
-          <circle cx="12" cy="11" r="2.2"/>
-        </svg>
+      <div class="brand-icon">
+        <img src="icons/icon48.png" alt="IP 定位">
       </div>
-      <span class="brand-title">IP 定位</span>
+      <div class="brand-meta">
+        <span class="brand-title">IP 定位</span>
+        <span class="country-code-tag" id="country-code"></span>
+      </div>
     </div>
-    <span class="status-badge">
-      <span class="status-dot"></span>
-      <span>IP变化自动同步</span>
-    </span>
+
+    <label class="toggle-wrap active" id="toggle-wrap" title="开启或暂停地理位置伪造">
+      <span class="toggle-text" id="toggle-text">已启用</span>
+      <span class="switch">
+        <input type="checkbox" id="enable-toggle" checked>
+        <span class="slider"></span>
+      </span>
+    </label>
   </header>
 
-  <div class="map-card">
-    <iframe id="map-frame" src="map.html"></iframe>
+  <div class="map-card" id="map-card">
+    <div id="map"></div>
+    <div class="map-status-pill">
+      <span class="map-status-dot"></span>
+      <span id="map-status-text">IP变化自动同步</span>
+    </div>
   </div>
 
   <div class="info-card" id="info-grid">
@@ -311,36 +502,33 @@
           <circle cx="12" cy="12" r="10"/>
           <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
         </svg>
-        国家
+        国家/地区
       </span>
       <span class="info-value-wrap">
         <span class="info-value" id="country">加载中...</span>
       </span>
     </div>
 
-    <div class="info-row">
-      <span class="info-label">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2v20M2 12h20"/>
-          <circle cx="12" cy="12" r="4"/>
-        </svg>
-        纬度
-      </span>
-      <span class="info-value-wrap">
+    <div class="coords-grid">
+      <div class="coord-cell">
+        <span class="info-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v20M2 12h20"/>
+            <circle cx="12" cy="12" r="3.5"/>
+          </svg>
+          纬度
+        </span>
         <span class="info-value mono" id="latitude">加载中...</span>
-      </span>
-    </div>
-
-    <div class="info-row">
-      <span class="info-label">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="3 11 22 2 13 21 11 13 3 11"/>
-        </svg>
-        经度
-      </span>
-      <span class="info-value-wrap">
+      </div>
+      <div class="coord-cell">
+        <span class="info-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+          </svg>
+          经度
+        </span>
         <span class="info-value mono" id="longitude">加载中...</span>
-      </span>
+      </div>
     </div>
 
     <div class="info-row">
@@ -365,6 +553,7 @@
     <span id="refresh-label">立即刷新</span>
   </button>
 
+  <script src="leaflet.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -1,16 +1,15 @@
 # IP Geo Sync
 
-一个轻量的 Chrome 扩展（Manifest V3）：当公网出口 IP 发生变化时，自动查询新的地理位置并同步覆写浏览器的 `navigator.geolocation` 定位信息，同时在弹窗中以地图可视化当前 IP 与坐标。
+一个轻量的 Chrome 扩展（Manifest V3）：当公网出口 IP 发生变化时，自动查询新的地理位置并同步覆写浏览器的 `navigator.geolocation` 定位信息，支持工具栏国家码角标、一键暂停伪造与内置可视化地图。
 
 ## 功能特性
 
-- **IP 变化自动同步**：基于事件驱动（切回浏览器窗口、页面导航节流、打开弹窗）结合 `cloudflare.com/cdn-cgi/trace`（降级 `api64.ipify.org`）进行轻量 IP 比对，仅在出口 IP 真正变化时才调用定位接口，兼顾实时性与低开销；另保留 30 分钟低频兜底检测。
-- **浏览器定位自动覆写**：通过 `chrome.scripting.executeScript`（`MAIN` world）将最新坐标注入所有 `http/https` 标签页，覆写 `navigator.geolocation.getCurrentPosition` 与 `watchPosition`。
-- **中国大陆隐私保护**：当识别到出口 IP 属于中国大陆（`CN`）时，自动回退至隐私保护坐标（`0, 0`）。
-- **可视化地图与现代 UI**：
-  - 使用 Leaflet + Esri ArcGIS World Street Map 展示当前位置。
-  - 支持展示当前出口 IP（点击一键复制）、国家、经纬度与更新时间。
-  - 自动适配浅色 / 深色模式（`prefers-color-scheme`）。
+- **IP 变化自动同步**：基于事件驱动（切回 Chrome 窗口、页面导航节流、打开弹窗）结合 `cloudflare.com/cdn-cgi/trace`（降级 `api64.ipify.org`）做轻量 IP 比对，仅在出口 IP 真正变化时才查询定位接口；另保留 30 分钟低频兜底检测。
+- **多源地理定位兜底**：主源 `ipwho.is`，异常或超额时自动降级到 `ipapi.co` / `get.geojs.io`。
+- **完整可逆的定位伪造**：覆写 `navigator.geolocation.getCurrentPosition`、`watchPosition`（支持坐标更新自动推送）、`clearWatch` 与 `navigator.permissions.query`，并在暂停时自动恢复页面原生定位接口。
+- **工具栏国家码角标**：通过 `chrome.action.setBadgeText` 在扩展图标右下角实时展示当前国家/地区代码（如 `US`、`JP`、`HK`、`CN`），暂停时显示 `OFF`。
+- **一键暂停 / 恢复**：弹窗顶部内置开关，临时使用外卖、打车或本地地图服务时一键切回真实定位。
+- **现代极简 UI**：内嵌 Leaflet + Esri ArcGIS 街道地图（移除多余 `sandbox` 与 `iframe`），支持 IP 点击一键复制、浅色/深色模式自适应，配备全新多尺寸矢量图标。
 
 ## 安装使用
 
@@ -22,5 +21,5 @@
 ## 数据源说明
 
 - **轻量 IP 变更检测**：`https://www.cloudflare.com/cdn-cgi/trace`（备用：`https://api64.ipify.org`）
-- **IP 地理位置解析**：`https://ipwho.is/`
+- **IP 地理位置解析**：`https://ipwho.is/`（备用：`https://ipapi.co/json/`、`https://get.geojs.io/v1/ip/geo.json`）
 - **地图瓦片**：Esri ArcGIS World Street Map

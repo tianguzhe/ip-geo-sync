@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "IP定位",
-  "version": "1.0",
-  "description": "基于IP位置自动更新浏览器的GPS位置。",
+  "name": "IP 定位",
+  "version": "2.0",
+  "description": "根据公网 IP 变化自动同步浏览器地理位置，支持国家角标、地图预览与一键暂停。",
   "permissions": [
     "storage",
     "alarms",
@@ -16,21 +16,19 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_title": "IP 定位",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
   "icons": {
-    "128": "icon.png"
-  },
-  "sandbox": {
-    "pages": [
-      "map.html"
-    ]
-  },
-  "content_security_policy": {
-    "sandbox": "sandbox allow-scripts; script-src 'self' 'unsafe-eval'; child-src 'none'; object-src 'none'"
-  },
-  "web_accessible_resources": [{
-    "resources": ["map.html"],
-    "matches": ["<all_urls>"]
-  }]
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
 }

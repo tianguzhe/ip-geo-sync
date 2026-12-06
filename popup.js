@@ -2,22 +2,80 @@ const ipEl = document.getElementById('ip');
 const ipRow = document.getElementById('ip-row');
 const copyPill = document.getElementById('copy-pill');
 const countryEl = document.getElementById('country');
+const countryCodeEl = document.getElementById('country-code');
 const latitudeEl = document.getElementById('latitude');
 const longitudeEl = document.getElementById('longitude');
 const updateTimeEl = document.getElementById('updateTime');
 const refreshBtn = document.getElementById('refresh-btn');
 const refreshLabel = document.getElementById('refresh-label');
-const mapFrame = document.getElementById('map-frame');
+const enableToggle = document.getElementById('enable-toggle');
+const toggleWrap = document.getElementById('toggle-wrap');
+const toggleText = document.getElementById('toggle-text');
+const mapCard = document.getElementById('map-card');
+const mapStatusText = document.getElementById('map-status-text');
 
+let map = null;
+let marker = null;
 let currentIp = '';
 let copyTimer = null;
+let errorTimer = null;
 
-function updateUI(locationData) {
+function initMap() {
+  delete L.Icon.Default.prototype._getIconUrl;
+  L.Icon.Default.mergeOptions({
+    iconRetinaUrl: chrome.runtime.getURL('images/marker-icon-2x.png'),
+    iconUrl: chrome.runtime.getURL('images/marker-icon.png'),
+    shadowUrl: chrome.runtime.getURL('images/marker-shadow.png')
+  });
+
+  map = L.map('map', { zoomControl: true }).setView([20, 0], 2);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    attribution: 'Tiles &copy; Esri'
+  }).addTo(map);
+  marker = L.marker([0, 0], { opacity: 0 }).addTo(map);
+}
+
+function updateMap(locationData) {
+  if (!map || !marker || !locationData) return;
+  if (typeof locationData.latitude !== 'number' || typeof locationData.longitude !== 'number') return;
+
+  const latLng = [locationData.latitude, locationData.longitude];
+  map.setView(latLng, 13, { animate: false });
+  map.panBy([0, -36], { animate: false });
+  marker.setLatLng(latLng);
+  marker.setOpacity(1);
+
+  const popupEl = document.createElement('div');
+  const titleEl = document.createElement('b');
+  titleEl.textContent = locationData.country || 'N/A';
+  popupEl.appendChild(titleEl);
+  popupEl.appendChild(document.createElement('br'));
+  popupEl.appendChild(document.createTextNode(`纬度: ${locationData.latitude}`));
+  popupEl.appendChild(document.createElement('br'));
+  popupEl.appendChild(document.createTextNode(`经度: ${locationData.longitude}`));
+
+  marker.bindPopup(popupEl, { autoPan: false }).openPopup();
+}
+
+function updateEnabledUI(enabled) {
+  enableToggle.checked = enabled;
+  toggleWrap.classList.toggle('active', enabled);
+  toggleText.textContent = enabled ? '已启用' : '已暂停';
+  mapCard.classList.toggle('paused', !enabled);
+  mapStatusText.textContent = enabled ? 'IP变化自动同步' : '已暂停 · 使用真实定位';
+}
+
+function updateUI(locationData, enabled = true) {
+  updateEnabledUI(enabled);
+
   if (!locationData) {
     currentIp = '';
     [ipEl, countryEl, latitudeEl, longitudeEl, updateTimeEl].forEach(el => {
       el.textContent = '暂无数据';
     });
+    countryCodeEl.textContent = '';
+    countryCodeEl.classList.remove('visible');
     copyPill.style.display = 'none';
     return;
   }
@@ -26,32 +84,34 @@ function updateUI(locationData) {
   ipEl.textContent = currentIp || 'N/A';
   copyPill.style.display = currentIp ? 'inline-flex' : 'none';
   countryEl.textContent = locationData.country || 'N/A';
+
+  const code = locationData.countryCode ? String(locationData.countryCode).toUpperCase() : '';
+  countryCodeEl.textContent = code;
+  countryCodeEl.classList.toggle('visible', Boolean(code));
+
   latitudeEl.textContent = typeof locationData.latitude === 'number' ? locationData.latitude : 'N/A';
   longitudeEl.textContent = typeof locationData.longitude === 'number' ? locationData.longitude : 'N/A';
-  updateTimeEl.textContent = locationData.updateTime || 'N/A';
 
-  const payload = {
-    location: locationData,
-    iconUrls: {
-      iconUrl: chrome.runtime.getURL('images/marker-icon.png'),
-      iconRetinaUrl: chrome.runtime.getURL('images/marker-icon-2x.png'),
-      shadowUrl: chrome.runtime.getURL('images/marker-shadow.png')
-    }
-  };
+  const timeText = locationData.updateTime || 'N/A';
+  updateTimeEl.textContent = locationData.source ? `${timeText} · ${locationData.source}` : timeText;
 
-  mapFrame.onload = () => {
-    mapFrame.contentWindow.postMessage(payload, '*');
-  };
-
-  if (mapFrame.contentWindow) {
-    mapFrame.contentWindow.postMessage(payload, '*');
-  }
+  updateMap(locationData);
 }
 
-function displayLocation() {
-  chrome.storage.local.get('lastLocation', ({ lastLocation }) => {
-    updateUI(lastLocation);
+function displayState() {
+  chrome.storage.local.get(['lastLocation', 'enabled'], ({ lastLocation, enabled }) => {
+    updateUI(lastLocation, enabled !== false);
   });
+}
+
+function showRefreshError() {
+  clearTimeout(errorTimer);
+  refreshBtn.classList.add('error');
+  refreshLabel.textContent = '刷新失败，请重试';
+  errorTimer = setTimeout(() => {
+    refreshBtn.classList.remove('error');
+    refreshLabel.textContent = '立即刷新';
+  }, 2400);
 }
 
 ipRow.addEventListener('click', async () => {
@@ -70,27 +130,45 @@ ipRow.addEventListener('click', async () => {
   }
 });
 
+enableToggle.addEventListener('change', () => {
+  const nextEnabled = enableToggle.checked;
+  updateEnabledUI(nextEnabled);
+  chrome.runtime.sendMessage({ action: 'setEnabled', enabled: nextEnabled }, () => {
+    if (chrome.runtime.lastError) return;
+    if (nextEnabled) {
+      setTimeout(displayState, 600);
+    }
+  });
+});
+
 refreshBtn.addEventListener('click', () => {
+  clearTimeout(errorTimer);
+  refreshBtn.classList.remove('error');
   refreshBtn.disabled = true;
   refreshBtn.classList.add('loading');
   refreshLabel.textContent = '刷新中...';
 
   chrome.runtime.sendMessage({ action: 'manualUpdate' }, (response) => {
-    if (response && response.status === 'ok') {
-      displayLocation();
-    }
     refreshBtn.disabled = false;
     refreshBtn.classList.remove('loading');
+
+    if (chrome.runtime.lastError || !response || response.status !== 'ok') {
+      showRefreshError();
+      return;
+    }
+
     refreshLabel.textContent = '立即刷新';
+    displayState();
   });
 });
 
 document.addEventListener('DOMContentLoaded', () => {
-  displayLocation();
+  initMap();
+  displayState();
   chrome.runtime.sendMessage({ action: 'checkUpdate' }, (response) => {
     if (chrome.runtime.lastError) return;
     if (response && response.updated) {
-      displayLocation();
+      displayState();
     }
   });
 });
