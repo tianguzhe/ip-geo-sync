@@ -6,6 +6,7 @@ const countryCodeEl = document.getElementById('country-code');
 const latitudeEl = document.getElementById('latitude');
 const longitudeEl = document.getElementById('longitude');
 const updateTimeEl = document.getElementById('updateTime');
+const sourcePillEl = document.getElementById('source-pill');
 const refreshBtn = document.getElementById('refresh-btn');
 const refreshLabel = document.getElementById('refresh-label');
 const enableToggle = document.getElementById('enable-toggle');
@@ -17,8 +18,21 @@ const mapStatusText = document.getElementById('map-status-text');
 let map = null;
 let marker = null;
 let currentIp = '';
+let lastMapKey = '';
 let copyTimer = null;
 let errorTimer = null;
+
+function formatCompactTime(locationData) {
+  const ts = typeof locationData.updatedAt === 'number' ? locationData.updatedAt : null;
+  const parsed = ts !== null ? new Date(ts) : (locationData.updateTime ? new Date(locationData.updateTime) : null);
+  if (!parsed || Number.isNaN(parsed.getTime())) {
+    const fallback = locationData.updateTime || 'N/A';
+    return { compact: fallback, full: fallback };
+  }
+  const pad = (n) => String(n).padStart(2, '0');
+  const compact = `${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}:${pad(parsed.getSeconds())}`;
+  return { compact, full: parsed.toLocaleString() };
+}
 
 function initMap() {
   delete L.Icon.Default.prototype._getIconUrl;
@@ -40,9 +54,14 @@ function updateMap(locationData) {
   if (!map || !marker || !locationData) return;
   if (typeof locationData.latitude !== 'number' || typeof locationData.longitude !== 'number') return;
 
+  const mapKey = `${locationData.latitude},${locationData.longitude},${locationData.country || ''}`;
+  if (mapKey === lastMapKey) return;
+  lastMapKey = mapKey;
+
+  const isPrivacyFallback = locationData.latitude === 0 && locationData.longitude === 0;
   const latLng = [locationData.latitude, locationData.longitude];
-  map.setView(latLng, 13, { animate: false });
-  map.panBy([0, -36], { animate: false });
+  map.setView(latLng, isPrivacyFallback ? 2 : 13, { animate: false });
+  map.panBy([0, isPrivacyFallback ? -28 : -36], { animate: false });
   marker.setLatLng(latLng);
   marker.setOpacity(1);
 
@@ -76,14 +95,19 @@ function updateUI(locationData, enabled = true) {
     });
     countryCodeEl.textContent = '';
     countryCodeEl.classList.remove('visible');
+    sourcePillEl.textContent = '';
+    sourcePillEl.classList.remove('visible');
     copyPill.style.display = 'none';
     return;
   }
 
   currentIp = locationData.ip || '';
   ipEl.textContent = currentIp || 'N/A';
+  ipEl.title = currentIp || '';
   copyPill.style.display = currentIp ? 'inline-flex' : 'none';
+
   countryEl.textContent = locationData.country || 'N/A';
+  countryEl.title = locationData.country || '';
 
   const code = locationData.countryCode ? String(locationData.countryCode).toUpperCase() : '';
   countryCodeEl.textContent = code;
@@ -92,8 +116,13 @@ function updateUI(locationData, enabled = true) {
   latitudeEl.textContent = typeof locationData.latitude === 'number' ? locationData.latitude : 'N/A';
   longitudeEl.textContent = typeof locationData.longitude === 'number' ? locationData.longitude : 'N/A';
 
-  const timeText = locationData.updateTime || 'N/A';
-  updateTimeEl.textContent = locationData.source ? `${timeText} · ${locationData.source}` : timeText;
+  const formattedTime = formatCompactTime(locationData);
+  updateTimeEl.textContent = formattedTime.compact;
+  updateTimeEl.title = formattedTime.full;
+
+  const source = locationData.source || '';
+  sourcePillEl.textContent = source;
+  sourcePillEl.classList.toggle('visible', Boolean(source));
 
   updateMap(locationData);
 }
@@ -134,11 +163,15 @@ enableToggle.addEventListener('change', () => {
   const nextEnabled = enableToggle.checked;
   updateEnabledUI(nextEnabled);
   chrome.runtime.sendMessage({ action: 'setEnabled', enabled: nextEnabled }, () => {
-    if (chrome.runtime.lastError) return;
-    if (nextEnabled) {
-      setTimeout(displayState, 600);
-    }
+    void chrome.runtime.lastError;
   });
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== 'local') return;
+  if (changes.lastLocation || changes.enabled) {
+    displayState();
+  }
 });
 
 refreshBtn.addEventListener('click', () => {

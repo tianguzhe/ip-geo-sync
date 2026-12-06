@@ -120,18 +120,25 @@ const applySpoofToPage = (latitude, longitude) => {
     const geo = navigator.geolocation;
     if (!geo) return;
 
+    const perms = navigator.permissions;
     state = {
       active: true,
       latitude,
       longitude,
       nextWatchId: 1,
       watchers: new Map(),
+      hadOwnGeoMethods: {
+        getCurrentPosition: Object.prototype.hasOwnProperty.call(geo, 'getCurrentPosition'),
+        watchPosition: Object.prototype.hasOwnProperty.call(geo, 'watchPosition'),
+        clearWatch: Object.prototype.hasOwnProperty.call(geo, 'clearWatch')
+      },
+      hadOwnPermQuery: Boolean(perms && Object.prototype.hasOwnProperty.call(perms, 'query')),
       origGetCurrentPosition: geo.getCurrentPosition.bind(geo),
       origWatchPosition: geo.watchPosition.bind(geo),
       origClearWatch: geo.clearWatch.bind(geo),
       origPermissionsQuery:
-        navigator.permissions && typeof navigator.permissions.query === 'function'
-          ? navigator.permissions.query.bind(navigator.permissions)
+        perms && typeof perms.query === 'function'
+          ? perms.query.bind(perms)
           : null
     };
     Object.defineProperty(window, STATE_KEY, {
@@ -219,7 +226,7 @@ const applySpoofToPage = (latitude, longitude) => {
   }
 };
 
-// 暂停伪造时还原页面原生 Geolocation 与 Permissions API
+// 暂停伪造时无痕还原页面原生 Geolocation 与 Permissions API
 const restorePageGeolocation = () => {
   const STATE_KEY = Symbol.for('__ip_geo_sync_state__');
   const state = window[STATE_KEY];
@@ -229,22 +236,33 @@ const restorePageGeolocation = () => {
   state.watchers.clear();
 
   if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition = state.origGetCurrentPosition;
-    navigator.geolocation.watchPosition = state.origWatchPosition;
-    navigator.geolocation.clearWatch = state.origClearWatch;
+    if (state.hadOwnGeoMethods && state.hadOwnGeoMethods.getCurrentPosition) {
+      navigator.geolocation.getCurrentPosition = state.origGetCurrentPosition;
+    } else {
+      delete navigator.geolocation.getCurrentPosition;
+    }
+    if (state.hadOwnGeoMethods && state.hadOwnGeoMethods.watchPosition) {
+      navigator.geolocation.watchPosition = state.origWatchPosition;
+    } else {
+      delete navigator.geolocation.watchPosition;
+    }
+    if (state.hadOwnGeoMethods && state.hadOwnGeoMethods.clearWatch) {
+      navigator.geolocation.clearWatch = state.origClearWatch;
+    } else {
+      delete navigator.geolocation.clearWatch;
+    }
   }
   if (navigator.permissions && state.origPermissionsQuery) {
-    navigator.permissions.query = state.origPermissionsQuery;
+    if (state.hadOwnPermQuery) {
+      navigator.permissions.query = state.origPermissionsQuery;
+    } else {
+      delete navigator.permissions.query;
+    }
   }
 };
 
 function isInjectableUrl(url) {
   return typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'));
-}
-
-async function getEnabledState() {
-  const { enabled } = await chrome.storage.local.get('enabled');
-  return enabled !== false;
 }
 
 async function syncBadge(enabledOverride, locationOverride) {
@@ -342,11 +360,18 @@ async function setLastCheckAt(ts) {
   } catch (_) {}
 }
 
-async function injectScript(tabId, locationOverride) {
-  const { enabled, lastLocation } = await chrome.storage.local.get(['enabled', 'lastLocation']);
-  if (enabled === false) return;
+async function injectScript(tabId, locationOverride, enabledOverride) {
+  let enabled = enabledOverride;
+  let loc = locationOverride;
 
-  const loc = locationOverride || lastLocation;
+  if (typeof enabled !== 'boolean' || !loc) {
+    const stored = await chrome.storage.local.get(['enabled', 'lastLocation']);
+    if (typeof enabled !== 'boolean') enabled = stored.enabled !== false;
+    if (!loc) loc = stored.lastLocation;
+  }
+
+  if (!enabled) return;
+
   if (loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number') {
     chrome.scripting.executeScript({
       target: { tabId, allFrames: true },
@@ -367,13 +392,16 @@ async function restoreTab(tabId) {
   }).catch(() => {});
 }
 
-async function updateAllTabs(locationOverride) {
-  const enabled = await getEnabledState();
+async function updateAllTabs(locationOverride, enabledOverride) {
+  const stored = await chrome.storage.local.get(['enabled', 'lastLocation']);
+  const enabled = typeof enabledOverride === 'boolean' ? enabledOverride : stored.enabled !== false;
+  const loc = locationOverride || stored.lastLocation;
+
   const tabs = await chrome.tabs.query({});
   for (const tab of tabs) {
     if (!tab.id || !isInjectableUrl(tab.url)) continue;
     if (enabled) {
-      injectScript(tab.id, locationOverride);
+      injectScript(tab.id, loc, true);
     } else {
       restoreTab(tab.id);
     }
@@ -430,9 +458,11 @@ async function updateGeolocation({ forceUpdate = false, knownTraceIp = null } = 
       return { ok: true, updated: false };
     }
 
+    const nowTs = Date.now();
     const savedLocation = {
       ...locationToSet,
-      updateTime: new Date().toLocaleString()
+      updatedAt: nowTs,
+      updateTime: new Date(nowTs).toLocaleString()
     };
     storagePatch.lastLocation = savedLocation;
 
@@ -441,7 +471,7 @@ async function updateGeolocation({ forceUpdate = false, knownTraceIp = null } = 
     console.log(`位置已更新为: ${savedLocation.country} (${savedLocation.latitude}, ${savedLocation.longitude}) [${savedLocation.ip}] via ${savedLocation.source}`);
 
     if (enabled !== false) {
-      await updateAllTabs(savedLocation);
+      await updateAllTabs(savedLocation, true);
     }
     return { ok: true, updated: true };
   } catch (error) {
@@ -451,11 +481,11 @@ async function updateGeolocation({ forceUpdate = false, knownTraceIp = null } = 
 }
 
 async function checkIpAndUpdate(reason = 'event', { bypassCooldown = false, forceGeo = false } = {}) {
-  if (inFlightCheck) {
+  while (inFlightCheck) {
     if (!forceGeo || inFlightIsForce) {
       return inFlightCheck;
     }
-    // 手动强制刷新时，等待当前非强制检测完成后再执行一次强制拉取
+    // 手动强制刷新时，循环等待前序非强制检测结束后再抢占执行
     await inFlightCheck.catch(() => {});
   }
 
@@ -510,7 +540,7 @@ async function setSpoofingEnabled(enabled) {
   await chrome.storage.local.set({ enabled });
   const { lastLocation } = await chrome.storage.local.get('lastLocation');
   await syncBadge(enabled, lastLocation);
-  await updateAllTabs(lastLocation);
+  await updateAllTabs(lastLocation, enabled);
   if (enabled) {
     // 恢复启用后静默检测暂停期间 IP 是否变化
     checkIpAndUpdate('resume', { bypassCooldown: true });
