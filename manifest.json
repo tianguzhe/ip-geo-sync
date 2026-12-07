@@ -1,14 +1,27 @@
 {
   "manifest_version": 3,
   "name": "IP 定位",
-  "version": "2.0",
-  "description": "根据公网 IP 变化自动同步浏览器地理位置，支持国家角标、地图预览与一键暂停。",
+  "version": "2.2",
+  "description": "根据公网 IP 变化自动同步浏览器地理位置与时区，内置 WebRTC 防泄漏控制、国内 IP 策略与快捷键。",
   "permissions": [
     "storage",
     "alarms",
     "scripting",
-    "tabs"
+    "tabs",
+    "privacy",
+    "contextMenus"
   ],
+  "commands": {
+    "toggle-geo": {
+      "description": "切换 IP 地理定位伪造"
+    },
+    "toggle-timezone": {
+      "description": "切换时区自动同步"
+    },
+    "toggle-webrtc": {
+      "description": "切换 WebRTC 防泄漏保护"
+    }
+  },
   "host_permissions": [
     "<all_urls>"
   ],
