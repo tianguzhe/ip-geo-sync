@@ -1,0 +1,14 @@
+{
+  "name": "ip-geo-sync",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/background.test.js",
+    "pretest:e2e": "npm run package",
+    "test:e2e": "node --test tests/browser.test.js",
+    "package": "node scripts/package.js"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

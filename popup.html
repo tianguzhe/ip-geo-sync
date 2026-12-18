@@ -2,7 +2,6 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <link rel="stylesheet" href="leaflet.css">
   <style>
     :root {
       --bg: #f3f6fb;
@@ -203,13 +202,30 @@
       border: 1px solid var(--border);
       background-color: var(--surface);
       box-shadow: var(--shadow-md);
-      height: 164px;
       position: relative;
     }
 
+    #map-toggle {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 14px;
+      height: 46px;
+      width: 100%;
+      border: 0;
+      background: var(--surface);
+      color: var(--accent);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #map-toggle:hover { background: var(--surface-hover); }
+    #map-toggle:disabled { color: var(--text-muted); cursor: default; }
+    #map-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
     #map {
       width: 100%;
-      height: 100%;
+      height: 164px;
       background-color: #e6ecf5;
       transition: filter 0.25s ease, opacity 0.25s ease;
     }
@@ -947,7 +963,13 @@
   </header>
 
   <div class="map-card" id="map-card">
-    <div id="map"></div>
+    <button type="button" id="map-toggle" aria-controls="map" aria-expanded="false" disabled title="展开后从 Esri 加载地图瓦片">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 5l6-3 6 3 6-3v17l-6 3-6-3-6 3zM9 2v17M15 5v17"/>
+      </svg>
+      <span id="map-label">查看地图</span>
+    </button>
+    <div id="map" hidden></div>
     <div class="map-status-pill">
       <span class="map-status-dot"></span>
       <span id="map-status-text">IP变化自动同步</span>
@@ -1173,7 +1195,6 @@
     <span id="refresh-label">立即刷新</span>
   </button>
 
-  <script src="leaflet.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

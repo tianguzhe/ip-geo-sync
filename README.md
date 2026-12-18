@@ -29,3 +29,26 @@
 - **轻量 IP 变更检测**：`https://www.cloudflare.com/cdn-cgi/trace`（备用：`https://api64.ipify.org`）
 - **IP 地理位置解析**：`https://ipwho.is/`（备用：`https://ipapi.co/json/`、`https://get.geojs.io/v1/ip/geo.json`）
 - **地图瓦片**：Esri ArcGIS World Street Map
+
+## 检测与地图加载
+
+- IPv6 使用规范化后的完整地址比对。同一 `/48` 下的地址变化会重新触发定位，等价的地址写法、单独的 Cloudflare 机房变化不会触发。临时 IPv6 地址频繁轮换时，查询次数可能增加。
+- 公网 IP 探测和地理定位各自按顺序尝试可用接口。每个接口连续失败后依次等待 15 秒、30 秒、5 分钟、10 分钟、20 分钟、30 分钟，此后上限保持 30 分钟。冷却期内手动刷新也会跳过该接口。到期后在下次需要时试一次，成功即恢复。失败状态保存在浏览器会话中。
+- 弹窗默认收起地图。有坐标时点击「查看地图」才加载本地 Leaflet 和 Esri 瓦片。瓦片请求会让 Esri 看到网络出口 IP 及地图显示区域。收起后停止更新地图。
+
+## 开发和发布
+
+扩展可直接加载，无需安装 Node.js。后台使用 Manifest V3 模块，入口 `background.js` 注册事件，`background/` 中的模块分别负责接口请求、定位同步、页面注入、WebRTC、角标与设置。
+
+在 macOS 或 Linux 下使用 Node.js 24、npm、zip 和 unzip 运行以下命令。
+
+```sh
+npm ci
+npm test
+npx playwright install chromium --no-shell
+npm run test:e2e
+```
+
+端到端测试先生成 ZIP，再用独立临时配置在 Chromium 中加载解压后的扩展。测试使用固定的 IP、定位和地图响应，不依赖外部服务在线。Linux 缺少浏览器运行库时可用 `npx playwright install --with-deps chromium --no-shell` 安装。
+
+单独运行 `npm run package` 生成 `dist/IP-Geo-Sync-<版本号>.zip`，版本号读取自 manifest。GitHub Actions 在推送、拉取请求或手动触发时运行两类测试，成功后上传 ZIP 到工作流的 Artifacts。下载归档后取出其中的扩展 ZIP 即可。工作流不会提交到应用商店。

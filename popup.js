@@ -100,6 +100,65 @@ function formatPlaceLabel(locationData) {
   return { short, full: fullParts.join(' · ') };
 }
 
+const mapToggle = document.getElementById('map-toggle');
+const mapLabel = document.getElementById('map-label');
+const mapContainer = document.getElementById('map');
+let mapLocation = null;
+let leafletReady;
+let loadingMap = false;
+
+function loadLeaflet() {
+  if (leafletReady) return leafletReady;
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = 'leaflet.css';
+  const script = document.createElement('script');
+  script.src = 'leaflet.js';
+  leafletReady = Promise.all([css, script].map(element => new Promise((resolve, reject) => {
+    element.onload = resolve;
+    element.onerror = reject;
+    // 基础样式排在弹窗自定义样式之前。
+    document.head.insertBefore(element, document.querySelector('style'));
+  }))).catch(error => {
+    css.remove();
+    script.remove();
+    leafletReady = null;
+    throw error;
+  });
+  return leafletReady;
+}
+
+function closeMap() {
+  map?.remove();
+  map = marker = null;
+  lastMapKey = '';
+  mapContainer.hidden = true;
+  mapToggle.setAttribute('aria-expanded', 'false');
+  mapLabel.textContent = '查看地图';
+}
+
+mapToggle.addEventListener('click', async () => {
+  if (map) return closeMap();
+  loadingMap = true;
+  mapToggle.disabled = true;
+  mapLabel.textContent = '加载中…';
+  try {
+    await loadLeaflet();
+    if (!mapLocation) return closeMap();
+    mapContainer.hidden = false;
+    initMap(mapLocation);
+    updateMap(mapLocation);
+    mapToggle.setAttribute('aria-expanded', 'true');
+    mapLabel.textContent = '收起地图';
+  } catch {
+    closeMap();
+    mapLabel.textContent = '重试加载地图';
+  } finally {
+    loadingMap = false;
+    mapToggle.disabled = !mapLocation;
+  }
+});
+
 function initMap(initialLocation) {
   if (map) return;
 
@@ -110,28 +169,21 @@ function initMap(initialLocation) {
     shadowUrl: chrome.runtime.getURL('images/marker-shadow.png')
   });
 
-  const hasCoords = initialLocation
-    && typeof initialLocation.latitude === 'number'
-    && typeof initialLocation.longitude === 'number';
-  const isPrivacyFallback = hasCoords && initialLocation.latitude === 0 && initialLocation.longitude === 0;
-  const initialCenter = hasCoords ? [initialLocation.latitude, initialLocation.longitude] : [20, 0];
-  const initialZoom = hasCoords ? (isPrivacyFallback ? 2 : 13) : 2;
+  const initialCenter = [initialLocation.latitude, initialLocation.longitude];
+  const initialZoom = initialLocation.latitude === 0 && initialLocation.longitude === 0 ? 2 : 13;
 
   map = L.map('map', { zoomControl: true }).setView(initialCenter, initialZoom, { animate: false });
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
     maxZoom: 19,
     attribution: 'Tiles &copy; Esri'
   }).addTo(map);
-  marker = L.marker(initialCenter, { opacity: hasCoords ? 1 : 0 }).addTo(map);
+  marker = L.marker(initialCenter).addTo(map);
 }
 
 function updateMap(locationData) {
   if (!locationData) return;
   if (typeof locationData.latitude !== 'number' || typeof locationData.longitude !== 'number') return;
 
-  if (!map) {
-    initMap(locationData);
-  }
   if (!map || !marker) return;
 
   const place = formatPlaceLabel(locationData);
@@ -213,6 +265,10 @@ function updateUI(locationData, enabled = true, timezoneEnabled = true, cnMode =
   updateTimezoneUI(locationData, timezoneEnabled, pausedByCn);
   updateCnModeUI(normalizedCnMode);
 
+  mapLocation = Number.isFinite(locationData?.latitude) && Number.isFinite(locationData?.longitude)
+    ? locationData : null;
+  if (!mapLocation) closeMap();
+  mapToggle.disabled = !mapLocation || loadingMap;
   if (!locationData) {
     currentIp = '';
     [ipEl, countryEl, latitudeEl, longitudeEl, updateTimeEl].forEach((el) => {
@@ -324,9 +380,6 @@ function displayState() {
   chrome.storage.local.get(
     ['lastLocation', 'enabled', 'timezoneEnabled', 'cnMode', 'webrtcConfig'],
     ({ lastLocation, enabled, timezoneEnabled, cnMode, webrtcConfig }) => {
-      if (!map) {
-        initMap(lastLocation);
-      }
       updateUI(lastLocation, enabled !== false, timezoneEnabled !== false, cnMode || 'privacy');
       updateWebRtcUI(webrtcConfig);
     }
@@ -452,7 +505,8 @@ refreshBtn.addEventListener('click', () => {
     refreshBtn.classList.remove('loading');
 
     if (chrome.runtime.lastError || !response || response.status !== 'ok') {
-      showRefreshFeedback('error', '刷新失败，请重试', 2400);
+      const seconds = Math.ceil((response?.retryAt - Date.now()) / 1000);
+      showRefreshFeedback('error', seconds > 0 ? `${seconds} 秒后重试` : '刷新失败，请重试', 2400);
       return;
     }
 
