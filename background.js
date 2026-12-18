@@ -84,20 +84,31 @@ const IP_TRACE_PROVIDERS = [
   {
     url: 'https://www.cloudflare.com/cdn-cgi/trace',
     parse: (text) => {
-      const match = text.match(/^ip=(.+)$/m);
-      return match ? match[1].trim() : null;
+      const ipMatch = text.match(/^ip=(.+)$/m);
+      if (!ipMatch) return null;
+      const locMatch = text.match(/^loc=(.+)$/m);
+      const coloMatch = text.match(/^colo=(.+)$/m);
+      return {
+        ip: ipMatch[1].trim(),
+        loc: locMatch ? locMatch[1].trim().toUpperCase() : '',
+        colo: coloMatch ? coloMatch[1].trim().toUpperCase() : ''
+      };
     }
   },
   {
     url: 'https://api64.ipify.org',
-    parse: (text) => text.trim() || null
+    parse: (text) => {
+      const ip = text.trim();
+      return ip ? { ip, loc: '', colo: '' } : null;
+    }
   }
 ];
 
 const ALARM_NAME = 'updateGeoAlarm';
 const CHECK_COOLDOWN_MS = 10 * 1000;
-const TRACE_TIMEOUT_MS = 5000;
-const GEO_TIMEOUT_MS = 8000;
+const TRACE_TIMEOUT_MS = 4000;
+const GEO_TIMEOUT_MS = 4500;
+const PROVIDER_COOLDOWN_MS = 5 * 60 * 1000;
 
 const WEBRTC_TEST_URL = 'https://browserleaks.com/webrtc';
 const WEBRTC_CONTEXT_MENU_ID = 'test-webrtc-leak';
@@ -599,13 +610,39 @@ async function fetchWithTimeout(url, timeoutMs) {
   }
 }
 
-async function fetchCurrentTraceIp() {
+function expandIpv6Prefix48(ip) {
+  const clean = ip.split('%')[0].trim().toLowerCase();
+  const halves = clean.split('::');
+  if (halves.length > 2) return clean;
+  const left = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':').filter(Boolean) : [];
+  const missing = halves.length === 2 ? Math.max(0, 8 - left.length - right.length) : 0;
+  const groups = [...left, ...Array(missing).fill('0'), ...right];
+  if (groups.length < 3) return clean;
+  return groups.slice(0, 3).map((g) => g.padStart(4, '0')).join(':');
+}
+
+function buildTraceFingerprint(trace) {
+  if (!trace || !trace.ip) return '';
+  if (trace.ip.includes(':')) {
+    const prefix48 = expandIpv6Prefix48(trace.ip);
+    return `v6:${prefix48}|${trace.loc || ''}|${trace.colo || ''}`;
+  }
+  return `v4:${trace.ip}`;
+}
+
+async function fetchCurrentTrace() {
   for (const provider of IP_TRACE_PROVIDERS) {
     try {
       const response = await fetchWithTimeout(provider.url, TRACE_TIMEOUT_MS);
       if (!response.ok) continue;
-      const ip = provider.parse(await response.text());
-      if (ip) return ip;
+      const parsed = provider.parse(await response.text());
+      if (parsed && parsed.ip) {
+        return {
+          ...parsed,
+          fingerprint: buildTraceFingerprint(parsed)
+        };
+      }
     } catch (_) {
       // 尝试下一个轻量 IP 探测源
     }
@@ -613,24 +650,70 @@ async function fetchCurrentTraceIp() {
   return null;
 }
 
+async function getProviderFailures() {
+  try {
+    if (chrome.storage.session) {
+      const { providerFailures } = await chrome.storage.session.get('providerFailures');
+      return providerFailures && typeof providerFailures === 'object' ? providerFailures : {};
+    }
+  } catch (_) {}
+  return {};
+}
+
+async function saveProviderFailures(failures) {
+  try {
+    if (chrome.storage.session) {
+      await chrome.storage.session.set({ providerFailures: failures });
+    }
+  } catch (_) {}
+}
+
 async function fetchGeoFromProviders() {
+  const now = Date.now();
+  const failures = await getProviderFailures();
+  let failuresChanged = false;
+
+  // 保持精度优先顺序，同时将 5 分钟内刚失败过的源临时排后，避免每次刷新都撞超时
+  const orderedProviders = [...GEO_PROVIDERS].sort((a, b) => {
+    const aCooling = failures[a.name] && now - failures[a.name] < PROVIDER_COOLDOWN_MS ? 1 : 0;
+    const bCooling = failures[b.name] && now - failures[b.name] < PROVIDER_COOLDOWN_MS ? 1 : 0;
+    return aCooling - bCooling;
+  });
+
   let lastError = '所有定位服务均不可用';
-  for (const provider of GEO_PROVIDERS) {
+  for (const provider of orderedProviders) {
     try {
       const response = await fetchWithTimeout(provider.url, GEO_TIMEOUT_MS);
       if (!response.ok) {
         lastError = `${provider.name} HTTP ${response.status}`;
+        failures[provider.name] = now;
+        failuresChanged = true;
         continue;
       }
       const data = await response.json();
       const parsed = provider.parse(data);
       if (parsed) {
+        if (failures[provider.name]) {
+          delete failures[provider.name];
+          failuresChanged = true;
+        }
+        if (failuresChanged) {
+          await saveProviderFailures(failures);
+        }
         return { ok: true, data: parsed, source: provider.name };
       }
       lastError = `${provider.name} 返回数据无效`;
+      failures[provider.name] = now;
+      failuresChanged = true;
     } catch (err) {
       lastError = `${provider.name}: ${err.message}`;
+      failures[provider.name] = now;
+      failuresChanged = true;
     }
+  }
+
+  if (failuresChanged) {
+    await saveProviderFailures(failures);
   }
   return { ok: false, error: lastError };
 }
@@ -708,7 +791,7 @@ async function updateAllTabs(stateOverride) {
   await Promise.allSettled(tasks);
 }
 
-async function updateGeolocation({ forceUpdate = false, knownTraceIp = null } = {}) {
+async function updateGeolocation({ forceUpdate = false, knownTrace = null } = {}) {
   try {
     const {
       lastLocation: oldLocation,
@@ -718,9 +801,9 @@ async function updateGeolocation({ forceUpdate = false, knownTraceIp = null } = 
     } = await chrome.storage.local.get(['lastLocation', 'enabled', 'timezoneEnabled', 'cnMode']);
     const normalizedCnMode = normalizeCnMode(cnMode);
 
-    const [geoResult, traceIp] = await Promise.all([
+    const [geoResult, trace] = await Promise.all([
       fetchGeoFromProviders(),
-      knownTraceIp ? Promise.resolve(knownTraceIp) : fetchCurrentTraceIp()
+      knownTrace ? Promise.resolve(knownTrace) : fetchCurrentTrace()
     ]);
 
     if (!geoResult.ok) {
@@ -728,6 +811,7 @@ async function updateGeolocation({ forceUpdate = false, knownTraceIp = null } = 
       return { ok: false, updated: false, error: geoResult.error };
     }
 
+    const traceIp = trace && trace.ip ? trace.ip : '';
     const locationToSet = buildLocationForCnMode(
       geoResult.data,
       normalizedCnMode,
@@ -736,7 +820,8 @@ async function updateGeolocation({ forceUpdate = false, knownTraceIp = null } = 
     );
 
     const storagePatch = {};
-    if (traceIp) {
+    if (trace && trace.fingerprint) {
+      storagePatch.lastTraceFingerprint = trace.fingerprint;
       storagePatch.lastTraceIp = traceIp;
     }
 
@@ -833,10 +918,10 @@ async function checkIpAndUpdate(reason = 'event', { bypassCooldown = false, forc
 
       const {
         lastLocation,
-        lastTraceIp,
+        lastTraceFingerprint,
         enabled,
         timezoneEnabled
-      } = await chrome.storage.local.get(['lastLocation', 'lastTraceIp', 'enabled', 'timezoneEnabled']);
+      } = await chrome.storage.local.get(['lastLocation', 'lastTraceFingerprint', 'enabled', 'timezoneEnabled']);
 
       if (enabled === false && timezoneEnabled === false) {
         await syncBadge({
@@ -851,12 +936,12 @@ async function checkIpAndUpdate(reason = 'event', { bypassCooldown = false, forc
         return await updateGeolocation({ forceUpdate: true });
       }
 
-      const currentTraceIp = await fetchCurrentTraceIp();
-      if (!currentTraceIp) {
+      const currentTrace = await fetchCurrentTrace();
+      if (!currentTrace || !currentTrace.fingerprint) {
         return { ok: false, updated: false, error: '无法检测当前公网 IP' };
       }
 
-      if (lastTraceIp && currentTraceIp === lastTraceIp) {
+      if (lastTraceFingerprint && currentTrace.fingerprint === lastTraceFingerprint) {
         await syncBadge({
           enabledOverride: enabled !== false,
           locationOverride: lastLocation,
@@ -865,8 +950,8 @@ async function checkIpAndUpdate(reason = 'event', { bypassCooldown = false, forc
         return { ok: true, updated: false };
       }
 
-      console.log(`检测到 IP 变化 (${reason}): ${lastTraceIp || '无'} -> ${currentTraceIp}`);
-      return await updateGeolocation({ forceUpdate: true, knownTraceIp: currentTraceIp });
+      console.log(`检测到出口变化 (${reason}): ${lastTraceFingerprint || '无'} -> ${currentTrace.fingerprint}`);
+      return await updateGeolocation({ forceUpdate: true, knownTrace: currentTrace });
     } finally {
       inFlightCheck = null;
       inFlightIsForce = false;

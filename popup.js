@@ -100,7 +100,9 @@ function formatPlaceLabel(locationData) {
   return { short, full: fullParts.join(' · ') };
 }
 
-function initMap() {
+function initMap(initialLocation) {
+  if (map) return;
+
   delete L.Icon.Default.prototype._getIconUrl;
   L.Icon.Default.mergeOptions({
     iconRetinaUrl: chrome.runtime.getURL('images/marker-icon-2x.png'),
@@ -108,17 +110,29 @@ function initMap() {
     shadowUrl: chrome.runtime.getURL('images/marker-shadow.png')
   });
 
-  map = L.map('map', { zoomControl: true }).setView([20, 0], 2);
+  const hasCoords = initialLocation
+    && typeof initialLocation.latitude === 'number'
+    && typeof initialLocation.longitude === 'number';
+  const isPrivacyFallback = hasCoords && initialLocation.latitude === 0 && initialLocation.longitude === 0;
+  const initialCenter = hasCoords ? [initialLocation.latitude, initialLocation.longitude] : [20, 0];
+  const initialZoom = hasCoords ? (isPrivacyFallback ? 2 : 13) : 2;
+
+  map = L.map('map', { zoomControl: true }).setView(initialCenter, initialZoom, { animate: false });
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
     maxZoom: 19,
     attribution: 'Tiles &copy; Esri'
   }).addTo(map);
-  marker = L.marker([0, 0], { opacity: 0 }).addTo(map);
+  marker = L.marker(initialCenter, { opacity: hasCoords ? 1 : 0 }).addTo(map);
 }
 
 function updateMap(locationData) {
-  if (!map || !marker || !locationData) return;
+  if (!locationData) return;
   if (typeof locationData.latitude !== 'number' || typeof locationData.longitude !== 'number') return;
+
+  if (!map) {
+    initMap(locationData);
+  }
+  if (!map || !marker) return;
 
   const place = formatPlaceLabel(locationData);
   const mapKey = `${locationData.latitude},${locationData.longitude},${place.short}`;
@@ -310,6 +324,9 @@ function displayState() {
   chrome.storage.local.get(
     ['lastLocation', 'enabled', 'timezoneEnabled', 'cnMode', 'webrtcConfig'],
     ({ lastLocation, enabled, timezoneEnabled, cnMode, webrtcConfig }) => {
+      if (!map) {
+        initMap(lastLocation);
+      }
       updateUI(lastLocation, enabled !== false, timezoneEnabled !== false, cnMode || 'privacy');
       updateWebRtcUI(webrtcConfig);
     }
@@ -445,7 +462,6 @@ refreshBtn.addEventListener('click', () => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
-  initMap();
   displayState();
   fetchWebRtcStatus();
   chrome.runtime.sendMessage({ action: 'checkUpdate' }, (response) => {
