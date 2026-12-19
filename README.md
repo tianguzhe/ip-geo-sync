@@ -51,4 +51,4 @@ npm run test:e2e
 
 端到端测试先生成 ZIP，再用独立临时配置在 Chromium 中加载解压后的扩展。测试使用固定的 IP、定位和地图响应，不依赖外部服务在线。Linux 缺少浏览器运行库时可用 `npx playwright install --with-deps chromium --no-shell` 安装。
 
-单独运行 `npm run package` 生成 `dist/IP-Geo-Sync-<版本号>.zip`，版本号读取自 manifest。GitHub Actions 在推送、拉取请求或手动触发时运行两类测试，成功后上传 ZIP 到工作流的 Artifacts。下载归档后取出其中的扩展 ZIP 即可。工作流不会提交到应用商店。
+单独运行 `npm run package` 生成 `dist/IP-Geo-Sync-<版本号>.zip`，版本号读取自 manifest。GitHub Actions 在推送、拉取请求或手动触发时运行两类测试，成功后上传 ZIP 到工作流的 Artifacts。下载归档后取出其中的扩展 ZIP 即可。普通推送只测试和打包。推送与 manifest 版本一致的 Git 标签（如版本 2.3 对应 `v2.3`）后，测试通过会自动创建 GitHub Release 并附上安装包。已有 Release 不会被覆盖。工作流不会提交到应用商店。
